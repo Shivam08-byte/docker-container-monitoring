@@ -1,0 +1,119 @@
+version: '3.8'
+
+services:
+  # Prometheus - Time series database for metrics
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: ${STACK_NAME:-monitoring}-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}'
+      - '--web.enable-lifecycle'
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    networks:
+      - monitoring
+      - target_network
+    restart: unless-stopped
+
+  # Grafana - Visualization and dashboarding
+  grafana:
+    image: grafana/grafana:latest
+    container_name: ${STACK_NAME:-monitoring}-grafana
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=http://localhost:${GRAFANA_PORT:-3001}
+      - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource,grafana-piechart-panel
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    networks:
+      - monitoring
+      - target_network
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # cAdvisor - Container metrics collector
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: ${STACK_NAME:-monitoring}-cadvisor
+    privileged: true
+    command:
+      - '--docker_only=true'
+      - '--housekeeping_interval=10s'
+      - '--store_container_labels=true'
+      - '--whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project'
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /dev/disk:/dev/disk:ro
+    ports:
+      - "${CADVISOR_PORT:-8080}:8080"
+    networks:
+      - monitoring
+      - target_network
+    restart: unless-stopped
+
+  # Node Exporter - Host metrics collector
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: ${STACK_NAME:-monitoring}-node-exporter
+    command:
+      - '--path.rootfs=/host'
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports:
+      - "${NODE_EXPORTER_PORT:-9100}:9100"
+    networks:
+      - monitoring
+      - target_network
+    restart: unless-stopped
+
+  # Docker Exporter - Container name mapping
+  docker-exporter:
+    build:
+      context: ./docker-exporter
+      dockerfile: Dockerfile
+    container_name: ${STACK_NAME:-monitoring}-docker-exporter
+    environment:
+      - STACK_NAME=${STACK_NAME:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "${DOCKER_EXPORTER_PORT:-9101}:9101"
+    networks:
+      - monitoring
+      - target_network
+    restart: unless-stopped
+
+networks:
+  monitoring:
+    driver: bridge
+  target_network:
+    name: ${DOCKER_NETWORK}
+    external: true
+
+volumes:
+  prometheus_data:
+  grafana_data:

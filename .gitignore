@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+
+# Docker
+.env.local
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Monitoring data (volumes)
+grafana/data/
+prometheus/data/
+
+# Backups
+*.backup
+*.bak
+
+# Grafana provisioned dashboards cache
+grafana/dashboards/*.json.backup
